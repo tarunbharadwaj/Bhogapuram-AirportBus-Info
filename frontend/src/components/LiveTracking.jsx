@@ -96,7 +96,7 @@ function TrackingStatus({ feedState, positionCoverage, stopUpdatesStatus, hasRec
 		: `No departing bus${destinationName ? ` to ${destinationName}` : ''} reported at the terminal yet. We’ll keep checking.`;
 	if (trackingStopPair) return visibleCount
 		? 'Nearest bus approaching your boarding stop'
-		: 'Buses have recent GPS, but none is confirmed to be approaching your stop yet. We’ll keep checking.';
+		: 'No bus confirmed for your stop yet. We’ll keep checking.';
 	return visibleCount
 		? `${visibleCount} ${visibleCount === 1 ? 'bus' : 'buses'} with recent GPS`
 		: 'No recent bus GPS positions are available right now. We’ll keep checking.';
