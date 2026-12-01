@@ -174,7 +174,7 @@ export default function LiveBusMap({ buses, nearbyBuses, selectedId, focusReques
 			const point = [bus.position.lat, bus.position.lng];
 			nextPoints.push(point);
 			const marker = addBusMarker(markers, point, bus, selectedId === bus.id, showingNearby);
-			if (!showingNearby) marker.on('click', () => onSelect(bus.id));
+			if (!showingNearby) marker.on('click', () => onSelect(bus));
 			if (selectedId === bus.id) selectedMarker = marker;
 		}
 		points.current = showingNearby && boardingViewPoints ? boardingViewPoints : nextPoints;
