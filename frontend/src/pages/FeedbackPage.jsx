@@ -320,8 +320,8 @@ export default function FeedbackPage() {
 					</div>
 
 					<section aria-labelledby="feedback-contact-title" className="mt-6 rounded-2xl border border-brand/20 bg-brand-soft px-4 py-4 sm:px-5">
-						<h2 id="feedback-contact-title" className="text-base font-bold text-ink">Prefer to message me?</h2>
-						<p className="mt-1 text-sm text-muted">Send me a DM on Instagram.</p>
+						<h2 id="feedback-contact-title" className="text-base font-bold text-ink">Want a quicker resolution?</h2>
+						<p className="mt-1 text-sm text-muted">Please reach out to me on either platform below.</p>
 						<div className="mt-3 flex flex-wrap gap-2">
 							<a href="https://www.instagram.com/build_with_tarun/?hl=en" target="_blank" rel="noopener noreferrer"
 								className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-3 text-sm font-bold text-white hover:bg-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2">
