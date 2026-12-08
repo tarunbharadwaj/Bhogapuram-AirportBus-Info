@@ -9,6 +9,8 @@ import { trackEvent } from '../lib/analytics.js';
 import BusStopTimeline from './BusStopTimeline.jsx';
 
 const LiveBusMap = lazy(() => import('./LiveBusMap.jsx'));
+// Stop-pair controls are temporarily commented out below. Keep planner links in fleet mode.
+const STOP_TRACKING_ENABLED = false;
 const initialSelection = { cityPlaceId: '', direction: 'to-airport', plannedRouteCode: null, scheduledOriginAt: null, showAll: false };
 const control = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2';
 const feedbackControl = `${control} max-sm:justify-start max-sm:gap-1.5 max-sm:px-2.5 max-sm:text-xs`;
@@ -59,26 +61,30 @@ const feedMessages = {
 	'feed-unavailable': 'The live bus feed is temporarily unavailable. We’ll keep checking.'
 };
 
-function TrackingStatus({ feedState, positionCoverage, stopUpdatesStatus, hasRecentFleetGps, visibleCount, trackingStopPair, boardingAtAirport, destinationName, trackedStop, stopTrackingStatus, fleetVehicle, fleetReport, missingFleetBus }) {
-	const showingLastPosition = Boolean(fleetReport && !fleetReport.recent) ||
-		(visibleCount > 0 && ['gps-old', 'gps-missing', 'stop-unconfirmed'].includes(stopTrackingStatus));
-	const lastPosition = showingLastPosition ? ' Showing the last known position.' : '';
-	if (feedState === 'feed-delayed') {
-		return (
-			<span className="flex items-start gap-2.5 sm:items-center sm:gap-3">
-				<span className="inline-flex shrink-0 items-center justify-center text-brand sm:size-10 sm:rounded-xl sm:bg-brand/10 dark:text-teal-200 dark:sm:bg-teal-200/10">
-					<Clock size={17} className="mt-0.5 sm:mt-0" aria-hidden="true" />
-				</span>
-				<span className="min-w-0">
-					<span className="block font-bold leading-snug sm:text-base">Bus GPS updates delayed</span>
-					<span className="mt-1 block text-sm font-normal leading-snug text-muted sm:mt-0.5">
-						<span className="sm:font-medium sm:text-ink">The app is working normally.</span>{' '}
-						We’ll keep checking.{lastPosition}
-					</span>
+function DelayedGpsStatus({ showingLastPosition }) {
+	return (
+		<span className="flex items-start gap-2.5 sm:items-center sm:gap-3">
+			<span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand sm:size-10 sm:rounded-xl dark:bg-teal-200/10 dark:text-teal-200">
+				<Clock size={17} aria-hidden="true" />
+			</span>
+			<span className="min-w-0">
+				<span className="block font-bold leading-snug sm:text-base">Bus GPS updates delayed</span>
+				<span className="mt-1 block text-xs font-normal leading-relaxed text-muted sm:mt-0.5 sm:text-sm">
+					{showingLastPosition ? 'Showing last known locations.' : 'We’ll keep checking for updates.'}{' '}
+					<span className="block sm:inline">The app is working normally.</span>
 				</span>
 			</span>
-		);
-	}
+		</span>
+	);
+}
+
+function TrackingStatus({ feedState, positionCoverage, stopUpdatesStatus, hasRecentFleetGps, visibleCount, recentCount, trackingStopPair, boardingAtAirport, destinationName, trackedStop, stopTrackingStatus, fleetVehicle, fleetReport, missingFleetBus }) {
+	const lastKnownCount = visibleCount - recentCount;
+	const showingLastPosition = Boolean(fleetReport && !fleetReport.recent) ||
+		(!trackingStopPair && lastKnownCount > 0) ||
+		(visibleCount > 0 && ['gps-old', 'gps-missing', 'stop-unconfirmed'].includes(stopTrackingStatus));
+	const lastPosition = showingLastPosition ? ' Showing last known GPS.' : '';
+	if (feedState === 'feed-delayed') return <DelayedGpsStatus showingLastPosition={showingLastPosition} />;
 	if (feedState !== 'ready') return feedMessages[feedState] + lastPosition;
 	if (!hasRecentFleetGps && positionCoverage !== 'complete') {
 		return `Live feed received, but recent AeroExpress positions couldn’t be verified. We’ll keep checking.${lastPosition}`;
@@ -102,6 +108,23 @@ function TrackingStatus({ feedState, positionCoverage, stopUpdatesStatus, hasRec
 	if (trackedBusName && stopTrackingStatus === 'gps-missing') {
 		return `Bus ${trackedBusName} has no recent GPS update.${waitingForGps}${lastPosition}`;
 	}
+	if (!trackingStopPair && !fleetVehicle && visibleCount > 0) {
+		if (!recentCount) return <DelayedGpsStatus showingLastPosition />;
+		const recentBuses = `${recentCount} ${recentCount === 1 ? 'bus' : 'buses'} with recent GPS`;
+		if (!lastKnownCount) return recentBuses;
+		return (
+			<span className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1">
+				<span className="flex items-center gap-2 font-bold leading-snug">
+					<span className="size-2 shrink-0 rounded-full bg-brand dark:bg-teal-300" aria-hidden="true" />
+					{recentBuses}
+				</span>
+				<span className="flex items-center gap-2 text-xs font-medium leading-snug text-muted sm:text-sm">
+					<span className="size-2 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400" aria-hidden="true" />
+					{lastKnownCount} {lastKnownCount === 1 ? 'last known location' : 'last known locations'}
+				</span>
+			</span>
+		);
+	}
 	if (!hasRecentFleetGps) {
 		return `No recent bus locations have been received.${waitingForGps}${lastPosition}`;
 	}
@@ -123,9 +146,7 @@ function TrackingStatus({ feedState, positionCoverage, stopUpdatesStatus, hasRec
 	if (trackingStopPair) return visibleCount
 		? 'Nearest bus approaching your boarding stop'
 		: 'No bus confirmed for your stop yet. We’ll keep checking.';
-	return visibleCount
-		? `${visibleCount} ${visibleCount === 1 ? 'bus' : 'buses'} with recent GPS`
-		: `No recent GPS updates for active airport routes.${waitingForGps}`;
+	return `No AeroExpress GPS locations are available right now.${waitingForGps}`;
 }
 
 const nearbyAirportReasons = {
@@ -190,7 +211,8 @@ export default function LiveTracking({ service, requestedSelection }) {
 	const [refreshKey, setRefreshKey] = useState(0);
 	const mapArea = useRef(null);
 	const statusArea = useRef(null);
-	const { cityPlaceId, direction, plannedRouteCode, scheduledOriginAt, showAll } = selection;
+	const { cityPlaceId, direction, plannedRouteCode, scheduledOriginAt } = selection;
+	const showAll = !STOP_TRACKING_ENABLED || selection.showAll;
 	const airportId = service.airport.id;
 	const fromAirport = direction === 'from-airport';
 	const boardingAtAirport = fromAirport && !showAll;
@@ -209,7 +231,7 @@ export default function LiveTracking({ service, requestedSelection }) {
 	const unsupportedStops = !showAll && !boardingAtAirport && routes.length > 0
 		? [boardingStop, destinationStop].filter((stop) => stop && !supportsLiveStopUpdates(stop.placeId))
 		: [];
-	const readyToTrack = routes.length > 0 && unsupportedStops.length === 0;
+	const readyToTrack = routes.length > 0 && unsupportedStops.length === 0 && (STOP_TRACKING_ENABLED || selection.showAll);
 	const enabled = readyToTrack && !paused;
 	const exactDeparture = showAll ? null : scheduledOriginAt;
 	const distanceStop = showAll ? null : boardingStop;
@@ -218,9 +240,10 @@ export default function LiveTracking({ service, requestedSelection }) {
 	const feedDelayed = feedState === 'feed-delayed';
 	const hasRecentFleetGps = feedState === 'ready' && snapshot.buses.some((bus) => gpsAgeMs(bus.position, now) < GPS_RECENT_MS);
 	const { buses, matchedId, nearbyBuses, stopTrackingStatus, stopTrackingEndReason, nextBus } = useMemo(
-		() => getTrackingView(snapshot, { routes, plannedRouteCode, scheduledOriginAt: exactDeparture, boardingStop: distanceStop, destinationPlaceId, boardingAtAirport, activeRouteCodes, freshOnly: showAll, trackedStop, fleetVehicle }, now, feedState === 'ready'),
-		[snapshot, routes, plannedRouteCode, exactDeparture, distanceStop, destinationPlaceId, now, feedState, boardingAtAirport, activeRouteCodes, showAll, trackedStop, fleetVehicle]
+		() => getTrackingView(snapshot, { routes, plannedRouteCode, scheduledOriginAt: exactDeparture, boardingStop: distanceStop, destinationPlaceId, boardingAtAirport, activeRouteCodes, trackedStop, fleetVehicle }, now, feedState === 'ready'),
+		[snapshot, routes, plannedRouteCode, exactDeparture, distanceStop, destinationPlaceId, now, feedState, boardingAtAirport, activeRouteCodes, trackedStop, fleetVehicle]
 	);
+	const recentCount = buses.filter((bus) => bus.recent).length;
 	const airportMapBuses = boardingAtAirport && buses.length === 0 ? nearbyBuses : undefined;
 	const stopBus = distanceStop && !boardingAtAirport ? buses[0] : null;
 	const fleetReport = fleetVehicle ? buses[0] : null;
@@ -272,15 +295,19 @@ export default function LiveTracking({ service, requestedSelection }) {
 
 	useEffect(() => {
 		if (!requestedSelection) return;
-		const { stop, direction, routeCode, scheduledOriginAt } = requestedSelection;
-		const requestedPlaceId = stop?.placeId || stop?.id || '';
-		setSelection({
-			...initialSelection,
-			cityPlaceId: requestedPlaceId === airportId ? '' : requestedPlaceId,
-			direction: direction === 'from-airport' ? 'from-airport' : 'to-airport',
-			plannedRouteCode: routeCode,
-			scheduledOriginAt
-		});
+		if (STOP_TRACKING_ENABLED) {
+			const { stop, direction, routeCode, scheduledOriginAt } = requestedSelection;
+			const requestedPlaceId = stop?.placeId || stop?.id || '';
+			setSelection({
+				...initialSelection,
+				cityPlaceId: requestedPlaceId === airportId ? '' : requestedPlaceId,
+				direction: direction === 'from-airport' ? 'from-airport' : 'to-airport',
+				plannedRouteCode: routeCode,
+				scheduledOriginAt
+			});
+		} else {
+			setSelection({ ...initialSelection, showAll: true });
+		}
 		setSelectedTrip(null);
 		setFollowId(null);
 		setTrackedStop(null);
@@ -300,12 +327,12 @@ export default function LiveTracking({ service, requestedSelection }) {
 	}
 
 	function toggleShowAll() {
-		setSelection({ ...selection, showAll: !showAll });
+		setSelection({ ...selection, showAll: !selection.showAll });
 		setSelectedTrip(null);
 		setFollowId(null);
 		setFleetVehicle(null);
 		setPaused(false);
-		if (!showAll) recordTrackingStart('all_buses');
+		if (!selection.showAll) recordTrackingStart('all_buses');
 	}
 
 	function openBusInFleet() {
@@ -331,6 +358,7 @@ export default function LiveTracking({ service, requestedSelection }) {
 			<h2 id="live-tracking-title" className="mb-3 text-[clamp(2rem,4vw,3.15rem)] font-bold leading-none tracking-[-.045em]">Track live airport buses</h2>
 			<p className="mb-5 text-sm leading-relaxed text-muted">See where AeroExpress buses last reported their location.</p>
 			<div className="rounded-3xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-slate-900/85 sm:p-6">
+				{/*
 				<div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end sm:gap-3 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto]" role="group" aria-label="How to track buses">
 					{fromAirport ? (
 						<TrackingAirport label="Boarding Stop" name={service.airport.name} />
@@ -370,6 +398,16 @@ export default function LiveTracking({ service, requestedSelection }) {
 						Live stop updates are unavailable for {unsupportedStops.map((stop) => stop.name).join(' and ')}. Check the <a href="#timetables" className="font-semibold underline">timetable</a> for scheduled departures.
 					</p>
 				)}
+				*/}
+				{!STOP_TRACKING_ENABLED && routes.length > 0 && !selection.showAll && (
+					<button type="button" className={`${control} w-full border border-brand/25 bg-brand-soft text-brand sm:w-auto dark:text-teal-200`}
+						onClick={toggleShowAll}>
+						<BusFront size={18} className="shrink-0" aria-hidden="true" /> Live track all the buses
+					</button>
+				)}
+				{!STOP_TRACKING_ENABLED && routes.length === 0 && (
+					<p className="text-sm text-muted">Live tracking is available when an AeroExpress route is active.</p>
+				)}
 				{readyToTrack && !enabled && (
 					<button type="button" className={`${control} mt-3 text-brand dark:text-teal-200`} onClick={() => setPaused(false)}>Resume live updates</button>
 				)}
@@ -378,7 +416,7 @@ export default function LiveTracking({ service, requestedSelection }) {
 						<div className={`my-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-soft px-3 py-2 max-sm:flex-col max-sm:items-stretch max-sm:py-2.5 ${feedDelayed ? 'sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-5 sm:px-4 sm:py-3 sm:ring-1 sm:ring-brand/20 sm:ring-inset' : ''}`}>
 							<p ref={statusArea} tabIndex={-1} role="status" className="text-sm font-semibold text-ink">
 								<TrackingStatus feedState={feedState} positionCoverage={snapshot?.positionCoverage} stopUpdatesStatus={snapshot?.stopUpdatesStatus}
-									hasRecentFleetGps={hasRecentFleetGps} visibleCount={buses.length} trackingStopPair={!showAll}
+									hasRecentFleetGps={hasRecentFleetGps} visibleCount={buses.length} recentCount={recentCount} trackingStopPair={!showAll}
 									boardingAtAirport={boardingAtAirport} destinationName={destinationStop?.name}
 									trackedStop={trackedStop} stopTrackingStatus={stopTrackingStatus} fleetVehicle={fleetVehicle} fleetReport={fleetReport}
 									missingFleetBus={missingFleetBus} />

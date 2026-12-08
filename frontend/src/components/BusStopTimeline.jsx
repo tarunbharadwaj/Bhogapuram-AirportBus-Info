@@ -1,18 +1,18 @@
 import { ArrowRight, BusFront, LocateFixed } from 'lucide-react';
 import { indiaDateValue } from '../../../shared/airportDepartures.mjs';
 import { formatDate } from '../lib/format.js';
-import { directions, formatReportedDelay } from '../lib/liveTracking.js';
+import { directions, formatReportedDelay, gpsAgeLabel } from '../lib/liveTracking.js';
 
 const scheduleTime = new Intl.DateTimeFormat('en-IN', {
 	timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 });
 
 export default function BusStopTimeline({ bus, stopNames, now, following, onToggleFollow }) {
-	const hasLiveUpdate = bus.recent && Array.isArray(bus.upcomingStopIds);
-	const gpsEstimate = bus.recent && !hasLiveUpdate ? bus.gpsStopProgress : null;
-	const passed = new Set(hasLiveUpdate ? bus.passedStopIds : gpsEstimate?.passedStopIds);
-	const skipped = new Set(hasLiveUpdate ? bus.skippedStopIds : []);
-	const upcoming = hasLiveUpdate ? bus.upcomingStopIds : [];
+	const hasStopUpdate = Array.isArray(bus.upcomingStopIds);
+	const gpsEstimate = hasStopUpdate ? null : bus.gpsStopProgress;
+	const passed = new Set(hasStopUpdate ? bus.passedStopIds : gpsEstimate?.passedStopIds);
+	const skipped = new Set(hasStopUpdate ? bus.skippedStopIds : []);
+	const upcoming = hasStopUpdate ? bus.upcomingStopIds : [];
 	const nextStopId = upcoming[0] ?? gpsEstimate?.nextStopId;
 	const published = bus.scheduledStops ?? [];
 	const predictions = new Map((bus.recent ? bus.stopPredictions ?? [] : []).map((stop) => [stop.placeId, stop]));
@@ -23,9 +23,14 @@ export default function BusStopTimeline({ bus, stopNames, now, following, onTogg
 	const nextIndex = stops.findIndex(({ placeId }) => placeId === nextStopId);
 	const hasEstimatedPosition = hasSchedule && nextIndex > 0 && passed.has(stops[nextIndex - 1].placeId);
 	const hasVisibleProgress = nextIndex !== -1 || stops.some(({ placeId }) => passed.has(placeId) || skipped.has(placeId));
-	const progressMessage = hasVisibleProgress
-		? gpsEstimate ? 'Stop progress estimated from GPS and route direction.' : 'Progress is estimated from live stop updates.'
-		: 'Live stops are unconfirmed. Check the scheduled times below.';
+	let progressMessage = 'Live stops are unconfirmed. Check the scheduled times below.';
+	if (hasVisibleProgress && !bus.recent) {
+		progressMessage = gpsEstimate
+			? 'Estimated stop progress at the last GPS update. The bus may have moved since then.'
+			: 'Stop progress at the last GPS update. The bus may have moved since then.';
+	} else if (hasVisibleProgress) {
+		progressMessage = gpsEstimate ? 'Stop progress estimated from GPS and route direction.' : 'Progress is estimated from live stop updates.';
+	}
 	const originDate = hasSchedule ? indiaDateValue(bus.scheduledOriginAt) : null;
 
 	return (
@@ -56,9 +61,13 @@ export default function BusStopTimeline({ bus, stopNames, now, following, onTogg
 						<dt className="text-xs text-muted">Service</dt>
 						<dd className="mt-0.5 font-semibold text-ink">{bus.serviceNumber}</dd>
 					</div>}
-					{Number.isFinite(bus.speedKph) && <div>
+					{bus.recent && Number.isFinite(bus.speedKph) && <div>
 						<dt className="text-xs text-muted">Reported speed</dt>
 						<dd className="mt-0.5 font-semibold tabular-nums text-ink">{bus.speedKph} km/h</dd>
+					</div>}
+					{!bus.recent && <div>
+						<dt className="text-xs text-muted">Last known location</dt>
+						<dd className="mt-0.5 font-semibold tabular-nums text-ink">{gpsAgeLabel(bus.position, now)}</dd>
 					</div>}
 				</dl>
 			</header>
@@ -68,7 +77,7 @@ export default function BusStopTimeline({ bus, stopNames, now, following, onTogg
 					{hasEstimatedPosition && (
 						<span className="inline-flex items-center gap-2 font-semibold">
 							<span aria-hidden="true" className="size-2 rotate-45 rounded-[1px] bg-brand dark:bg-teal-300" />
-							Estimated bus position
+							{bus.recent ? 'Estimated bus position' : 'Position at last update'}
 						</span>
 					)}
 				</div>
@@ -84,12 +93,12 @@ export default function BusStopTimeline({ bus, stopNames, now, following, onTogg
 								const isPassed = passed.has(placeId);
 								const prediction = isPassed || skipped.has(placeId) ? null : predictions.get(placeId);
 								const estimatedAt = prediction?.estimatedAt;
-								const status = isNext ? (gpsEstimate ? 'Estimated next stop' : 'Next stop')
+								const status = isNext ? (!bus.recent ? 'Next at last update' : gpsEstimate ? 'Estimated next stop' : 'Next stop')
 									: isPassed ? (gpsEstimate ? 'Likely passed' : 'Passed') : skipped.has(placeId) ? 'Reported skipped' : null;
 								return (
 									<li key={placeId} className={`relative flex min-h-12 items-center gap-3 rounded-lg py-2 pr-2 ${isNext ? 'bg-brand-soft py-3' : ''}`}>
 										<span aria-hidden="true" className={`absolute left-[15px] w-0.5 ${index === 0 ? 'top-1/2' : 'top-0'} ${index === stops.length - 1 ? 'bottom-1/2' : 'bottom-0'} ${isPassed ? 'bg-brand/65' : 'bg-slate-300 dark:bg-slate-600'}`} />
-										{isNext && hasEstimatedPosition && <span className="absolute -top-1.5 left-[10px] z-10 size-3 rotate-45 rounded-[2px] border border-white bg-brand dark:border-slate-900 dark:bg-teal-300"><span className="sr-only">Estimated bus position between the previous stop and this stop</span></span>}
+										{isNext && hasEstimatedPosition && <span className="absolute -top-1.5 left-[10px] z-10 size-3 rotate-45 rounded-[2px] border border-white bg-brand dark:border-slate-900 dark:bg-teal-300"><span className="sr-only">{bus.recent ? 'Estimated bus position between the previous stop and this stop' : 'Last known position between the previous stop and this stop'}</span></span>}
 										<span aria-hidden="true" className={`relative ml-2.5 size-3 shrink-0 rounded-full border-2 ${isPassed ? 'border-brand bg-brand dark:border-teal-300 dark:bg-teal-300' : isNext ? 'border-brand bg-white dark:border-teal-300 dark:bg-slate-900' : 'border-slate-400 bg-white dark:border-slate-500 dark:bg-slate-900'}`} />
 										<div className="min-w-0 flex-1">
 											<p className={`break-words text-sm text-ink ${isNext ? 'font-bold' : 'font-medium'}`}>{stopNames.get(placeId) || placeId}</p>

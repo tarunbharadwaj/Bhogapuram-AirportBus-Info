@@ -85,7 +85,8 @@ function airportBoardingReason(bus, matchesRoute, atTerminal, airportId, destina
 	return atTerminal ? null : 'outside-terminal';
 }
 
-export function getTrackingView(snapshot, { routes, plannedRouteCode, scheduledOriginAt, boardingStop, destinationPlaceId, boardingAtAirport = false, activeRouteCodes = [], freshOnly = false, trackedStop, fleetVehicle }, now, connected) {
+export function getTrackingView(snapshot, { routes, plannedRouteCode, scheduledOriginAt, boardingStop, destinationPlaceId, boardingAtAirport = false, activeRouteCodes = [], trackedStop, fleetVehicle }, now, connected) {
+	if (snapshot?.status === 'disabled') return { buses: [], matchedId: null };
 	const matchesRoute = (bus) => routes.some((route) => bus.routeCode === route.routeCode && bus.direction === route.direction);
 	const gpsBuses = (snapshot?.buses || [])
 		.filter((bus) => gpsAgeMs(bus.position, now) < GPS_EXPIRY_MS)
@@ -93,9 +94,8 @@ export function getTrackingView(snapshot, { routes, plannedRouteCode, scheduledO
 			...bus,
 			recent: connected && snapshot.status === 'available' && gpsAgeMs(bus.position, now) < GPS_RECENT_MS
 		}));
-	const buses = gpsBuses.filter((bus) => matchesRoute(bus) && (!freshOnly || bus.recent));
+	const buses = gpsBuses.filter(matchesRoute);
 	if (fleetVehicle) {
-		if (snapshot?.status === 'disabled') return { buses: [], matchedId: null };
 		const report = gpsBuses.find((bus) => matchesRoute(bus) && bus.vehicleNumber === fleetVehicle.vehicleNumber);
 		if (report?.recent) return { buses: [report], matchedId: null };
 		const lastKnown = report && Date.parse(report.position.updatedAt) > Date.parse(fleetVehicle.position.updatedAt) ? report : fleetVehicle;
@@ -146,8 +146,6 @@ export function getTrackingView(snapshot, { routes, plannedRouteCode, scheduledO
 				left.id.localeCompare(right.id)
 			);
 		if (!trackedStop) return { buses: ranked.slice(0, 1), matchedId, stopTrackingStatus: ranked.length ? 'live' : null };
-		if (snapshot?.status === 'disabled') return { buses: [], matchedId };
-
 		const previous = trackedStop.bus;
 		const isTrackedBus = (bus) => bus.id === previous.id &&
 			(!bus.vehicleNumber || !previous.vehicleNumber || bus.vehicleNumber === previous.vehicleNumber);

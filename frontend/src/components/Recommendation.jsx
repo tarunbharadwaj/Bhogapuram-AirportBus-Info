@@ -321,7 +321,7 @@ export default function Recommendation({ result, directionsOrigin, onTrack }) {
 					<p className="text-sm font-bold">Waiting for the bus?</p>
 					<p className="mt-1 text-xs leading-relaxed text-teal-100/75">
 						{isBoardingToday
-							? 'See GPS positions for buses on your route and look for your scheduled departure.'
+							? 'See the latest GPS positions for AeroExpress buses on the fleet map.'
 							: `Check live bus positions on your boarding date (${formatShortDate(result.best.departureTime)}).`}
 					</p>
 				</div>
