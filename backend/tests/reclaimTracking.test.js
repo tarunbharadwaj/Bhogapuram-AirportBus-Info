@@ -253,6 +253,41 @@ test('keeps fleet positions when trip updates are outdated, mismatched, or unava
 	}
 });
 
+test('keeps passed and upcoming stops from a five-minute-old fix without publishing arrivals', async () => {
+	const updatedAt = time - 5 * 60_000;
+	const position = bus('AM02_3_GAJUWAKA2', 'AP39AA1234', { timestamp: seconds(updatedAt) });
+	const update = tripUpdate(position, [], { stopTimeUpdate: [
+		{ stopSequence: 3, stopId: '243843', arrival: { time: seconds(time + 120_000), delay: 300 } },
+		{ stopSequence: 9, stopId: '1782812590671' }
+	] });
+	const service = new ReclaimTrackingService({ enabled: true, now: () => time, fetchFeed: async (url) =>
+		Response.json(url.endsWith('trip_updates.json') ? { header: { timestamp: seconds(updatedAt) }, entity: [update] } : feed(position))
+	});
+	const result = await service.getSnapshot();
+	assert.equal(result.stopUpdatesStatus, 'delayed');
+	assert.deepEqual(result.buses[0].passedStopIds, ['old-gajuwaka', 'nad-junction']);
+	assert.deepEqual(result.buses[0].upcomingStopIds, ['gurudwara', 'bhogapuram-airport']);
+	assert.deepEqual(result.buses[0].stopPredictions, []);
+});
+
+test('retains stop progress for the same old fix when its trip update disappears', async () => {
+	let now = time;
+	let position = bus('AM02_3_GAJUWAKA2', 'AP39AA1234');
+	const update = tripUpdate(position, [[3, '243843'], [9, '1782812590671']]);
+	const service = new ReclaimTrackingService({ enabled: true, now: () => now, fetchFeed: async (url) => Response.json({
+		header: { timestamp: seconds(now) }, entity: url.endsWith('trip_updates.json') ? (now === time ? [update] : []) : [position]
+	}) });
+	assert.deepEqual((await service.getSnapshot()).buses[0].upcomingStopIds, ['gurudwara', 'bhogapuram-airport']);
+	now += 5 * 60_000;
+	const { passedStopIds, upcomingStopIds, stopPredictions } = (await service.getSnapshot()).buses[0];
+	assert.deepEqual(passedStopIds, ['old-gajuwaka', 'nad-junction']);
+	assert.deepEqual(upcomingStopIds, ['gurudwara', 'bhogapuram-airport']);
+	assert.equal(stopPredictions, undefined);
+	position = bus('AM02_3_GAJUWAKA2', 'AP39AA1235');
+	now += 30_000;
+	assert.equal((await service.getSnapshot()).buses[0].upcomingStopIds, undefined);
+});
+
 test('estimates the selected bus’s stops from a recent GPS fix when the stop feed is empty', async () => {
 	const now = Date.parse('2026-11-21T21:31:00+05:30');
 	const base = { latitude: 17.94656, longitude: 83.41854, speed: 12.083333, bearing: 161.6 };
@@ -268,11 +303,12 @@ test('estimates the selected bus’s stops from a recent GPS fix when the stop f
 	assert.equal(estimated.gpsStopProgress.nextStopId, 'tagarapuvalasa');
 	assert.deepEqual(estimated.gpsStopProgress.passedStopIds, ['bhogapuram-airport', 'airport-junction']);
 	assert.equal(estimated.upcomingStopIds, undefined);
+	assert.deepEqual((await snapshot({ age: 5 * 60_000 })).gpsStopProgress, estimated.gpsStopProgress);
 	const reported = await snapshot({ stops: [[3, '1375188927965'], [4, '226027']] });
 	assert.deepEqual(reported.upcomingStopIds, ['tagarapuvalasa', 'anandapuram']);
 	assert.equal(reported.gpsStopProgress, undefined);
 	for (const options of [
-		{ age: 120_000 }, { coordinates: { speed: 0 } }, { coordinates: { bearing: 341.6 } },
+		{ coordinates: { speed: 0 } }, { coordinates: { bearing: 341.6 } },
 		{ coordinates: { longitude: 83.52 } }, { canceled: true }
 	]) {
 		assert.equal((await snapshot(options)).gpsStopProgress, undefined, JSON.stringify(options));

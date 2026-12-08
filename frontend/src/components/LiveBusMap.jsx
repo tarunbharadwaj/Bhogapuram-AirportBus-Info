@@ -42,7 +42,8 @@ function addBusMarker(layer, point, bus, selected, nearby) {
 	}).addTo(layer);
 	const element = marker.getElement();
 	const busName = bus.vehicleNumber || `Service ${bus.serviceNumber}`;
-	element?.setAttribute('aria-label', nearby ? `Other nearby ${bus.routeCode} bus, ${busName}` : `${bus.routeCode} bus`);
+	const markerName = nearby ? `Other nearby ${bus.routeCode} bus, ${busName}` : `${bus.routeCode} bus`;
+	element?.setAttribute('aria-label', bus.recent ? markerName : `Last known position for ${markerName}`);
 	element?.addEventListener('keydown', (event) => {
 		if (event.key === 'Enter' || event.key === ' ') {
 			event.preventDefault();

@@ -26,7 +26,7 @@ function registration(report) {
 
 function canTrackStops(bus, now) {
 	const minutesAfterDeparture = (Date.parse(bus.position.updatedAt) - Date.parse(bus.scheduledOriginAt)) / 60_000;
-	return gpsAgeMs(bus.position, now) < GPS_RECENT_MS && minutesAfterDeparture >= -15 && minutesAfterDeparture <= 300;
+	return gpsAgeMs(bus.position, now) < GPS_EXPIRY_MS && minutesAfterDeparture >= -15 && minutesAfterDeparture <= 300;
 }
 
 function getStopPredictions(stops, bus, updatedAt) {
@@ -118,7 +118,7 @@ export function parseReclaimPositions(feed, now = Date.now()) {
 function parseUpcomingStops(feed, buses, now) {
 	const feedTime = parseTimestamp(feed?.header?.timestamp, now);
 	if (feedTime === null || !Array.isArray(feed?.entity)) throw new Error('Invalid live stop feed');
-	if (now - feedTime >= FEED_STALE_MS) return { updates: new Map(), stopUpdatesStatus: 'delayed' };
+	const stopUpdatesStatus = now - feedTime >= FEED_STALE_MS ? 'delayed' : 'available';
 	const byTrip = new Map(buses.map((bus) => [bus.id, bus]));
 	const upcomingByTrip = new Map();
 	for (const entity of feed.entity) {
@@ -131,7 +131,8 @@ function parseUpcomingStops(feed, buses, now) {
 		const vehicleNumber = registration(update);
 		if (bus.vehicleNumber && vehicleNumber && bus.vehicleNumber !== vehicleNumber) continue;
 		const updatedAt = parseTimestamp(update.timestamp, now);
-		if (updatedAt !== Date.parse(bus.position.updatedAt) || now - updatedAt >= GPS_RECENT_MS) continue;
+		if (updatedAt !== Date.parse(bus.position.updatedAt) || now - updatedAt >= GPS_EXPIRY_MS) continue;
+		if (stopUpdatesStatus === 'delayed' && now - updatedAt < GPS_RECENT_MS) continue;
 		if (upcomingByTrip.has(id) || ['CANCELED', 'DELETED'].includes(trip.scheduleRelationship)) {
 			upcomingByTrip.set(id, null);
 			continue;
@@ -144,7 +145,7 @@ function parseUpcomingStops(feed, buses, now) {
 			.sort((left, right) => left.stopSequence - right.stopSequence);
 		if (stops.length) upcomingByTrip.set(id, { updatedAt, stops, tripStopIds });
 	}
-	return { updates: upcomingByTrip, stopUpdatesStatus: 'available' };
+	return { updates: upcomingByTrip, stopUpdatesStatus };
 }
 
 export class ReclaimTrackingService {
@@ -180,6 +181,7 @@ export class ReclaimTrackingService {
 
 	#attachUpcomingStops(buses, updates) {
 		const now = this.now();
+		const lastReports = new Map(this.#cached?.buses.map((bus) => [bus.id, bus]));
 		for (const [id, progress] of this.#furthestStopByTrip) {
 			if (now - progress.updatedAt > PROGRESS_RETENTION_MS) this.#furthestStopByTrip.delete(id);
 		}
@@ -190,6 +192,14 @@ export class ReclaimTrackingService {
 				bus.originBoardingUnavailable = true;
 			}
 			if (update === undefined && canTrackStops(bus, now)) {
+				const lastReport = lastReports.get(bus.id);
+				if (gpsAgeMs(bus.position, now) >= GPS_RECENT_MS && bus.vehicleNumber &&
+					lastReport?.vehicleNumber === bus.vehicleNumber && lastReport.position.updatedAt === bus.position.updatedAt &&
+					lastReport.position.lat === bus.position.lat && lastReport.position.lng === bus.position.lng &&
+					Array.isArray(lastReport.upcomingStopIds)) {
+					const { passedStopIds, upcomingStopIds, skippedStopIds } = lastReport;
+					return { ...bus, passedStopIds, upcomingStopIds, skippedStopIds };
+				}
 				const schedule = RECLAIM_TRIPS.get(bus.id.split(':')[1]);
 				const gpsStopProgress = estimateAirportStopProgress(bus, bus.bearingDegrees, schedule);
 				if (gpsStopProgress && gpsStopProgress.nextSequence >= (previous?.nextSequence ?? 0)) return { ...bus, gpsStopProgress };
@@ -212,7 +222,8 @@ export class ReclaimTrackingService {
 			const passedStopIds = matchesPublishedOrder && nextSequence <= update.tripStopIds.length
 				? update.tripStopIds.slice(0, nextSequence - 1).map((stopId) => RECLAIM_PLACE_IDS.get(stopId))
 				: undefined;
-			const stopPredictions = matchesPublishedOrder ? getStopPredictions(upcomingStops, bus, update.updatedAt) : [];
+			const stopPredictions = matchesPublishedOrder && now - update.updatedAt < GPS_RECENT_MS
+				? getStopPredictions(upcomingStops, bus, update.updatedAt) : [];
 			return { ...bus, upcomingStopIds, passedStopIds, skippedStopIds, stopPredictions };
 		});
 	}

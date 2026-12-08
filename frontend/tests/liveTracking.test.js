@@ -135,16 +135,21 @@ test('marks old or disconnected positions as last known and hides expired points
 	assert.deepEqual(results.buses.map(({ id, recent }) => ({ id, recent })), [{ id: 'stale', recent: false }]);
 });
 
-test('all-bus tracking includes parked buses with recent GPS even without stop progress', () => {
-	const fleet = { routes: selection.routes, freshOnly: true };
+test('the fleet shows recent and last known positions, including parked buses without stop progress', () => {
+	const fleet = { routes: selection.routes };
 	const report = snapshot(
 		bus('moving', { upcomingStopIds: ['nad-junction', 'bhogapuram-airport'] }),
 		bus('parked'),
-		bus('stale', { position: { updatedAt: new Date(now - 120_000).toISOString() } })
+		bus('stale', { position: { updatedAt: new Date(now - 120_000).toISOString() } }),
+		bus('expired', { position: { updatedAt: new Date(now - 900_000).toISOString() } })
 	);
-	assert.deepEqual(getTrackingView(report, fleet, now, true).buses.map(({ id }) => id), ['moving', 'parked']);
-	assert.deepEqual(getTrackingView(report, fleet, now, false).buses, []);
-	assert.deepEqual(getTrackingView({ ...report, status: 'stale' }, fleet, now, true).buses, []);
+	const positions = (data, connected, at = now) => getTrackingView(data, fleet, at, connected).buses.map(({ id, recent }) => [id, recent]);
+	assert.deepEqual(positions(report, true), [['moving', true], ['parked', true], ['stale', false]]);
+	const lastKnown = [['moving', false], ['parked', false], ['stale', false]];
+	assert.deepEqual(positions(report, true, now + 120_000), lastKnown);
+	assert.deepEqual(positions(report, false), lastKnown);
+	assert.deepEqual(positions({ ...report, status: 'stale' }, true), lastKnown);
+	assert.deepEqual(positions({ ...report, status: 'disabled' }, true), []);
 });
 
 test('airport boarding shows recent terminal GPS from eligible outbound buses without requiring stop updates', () => {
@@ -294,7 +299,6 @@ test('the fleet shortcut follows the vehicle number across trips and never selec
 	const outbound = bus('outbound-trip', { vehicleNumber: original.vehicleNumber, direction: 'from-airport' });
 	const fleet = {
 		routes: getTrackingRoutes(createDefaultServiceData(), { showAll: true }),
-		freshOnly: true,
 		fleetVehicle: original
 	};
 	const unavailable = getTrackingView(snapshot(replacement), fleet, now, true).buses;
